@@ -900,12 +900,13 @@ function Stepper({ game }: { game: Game }) {
             evolution: evolutionSummary(game),
             score: game.score,
             stars: starsOf(game),
-            thresholds: scaleThresholds(game.level.stars, game.players.length),
+            thresholds: scaleThresholds(game.level.stars, game.players.length, game.difficultyMode),
             stats: {
               ...game.stats,
               deliveredByProduct: { ...game.stats.deliveredByProduct },
             },
             levelName: `${game.level.id} · ${game.level.name}`,
+            difficultyMode: game.difficultyMode,
           }),
         900,
       );

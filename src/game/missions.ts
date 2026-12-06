@@ -1,4 +1,4 @@
-import { difficultyFor } from "./sim/difficulty";
+import { difficultyFor, type DifficultyMode } from "./sim/difficulty";
 
 export interface Mission {
   id: string;
@@ -17,12 +17,17 @@ export interface MissionStats {
   lightsOff: number;
   allLightsOn: boolean;
 }
-export function contractTarget(level: number, players: number) {
+export function contractTarget(level: number, players: number, mode: DifficultyMode = "auto") {
   const base2p = level === 2 ? 16 : Math.max(3, Math.round((6 + (level - 1) * 3) * 0.6)) * 2;
-  return Math.max(1, Math.round(base2p * difficultyFor(players).starScale));
+  return Math.max(1, Math.round(base2p * difficultyFor(players, mode).starScale));
 }
-export function getMissions(s: MissionStats, level: number, players: number): Mission[] {
-  const target = contractTarget(level, players);
+export function getMissions(
+  s: MissionStats,
+  level: number,
+  players: number,
+  mode: DifficultyMode = "auto",
+): Mission[] {
+  const target = contractTarget(level, players, mode);
   const safetyLimit = 1;
   return [
     {

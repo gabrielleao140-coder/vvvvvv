@@ -1,3 +1,4 @@
+import type { DifficultyMode } from "./difficulty";
 import { scaleThresholds } from "./scoring";
 import type { LevelDef } from "./types";
 
@@ -51,6 +52,9 @@ export const LEVEL_1: LevelDef = {
   seed: 1337,
 };
 
-export function level1StarsFor(playerCount: number): [number, number, number] {
-  return scaleThresholds(LEVEL_1.stars, playerCount);
+export function level1StarsFor(
+  playerCount: number,
+  mode: DifficultyMode = "auto",
+): [number, number, number] {
+  return scaleThresholds(LEVEL_1.stars, playerCount, mode);
 }

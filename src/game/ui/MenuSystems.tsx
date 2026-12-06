@@ -5,6 +5,11 @@ import { LEVELS } from "../levels";
 import { disconnectRoom, openRoom } from "../network";
 import { formatStars } from "../progress";
 import { GRAPHICS_ORDER, GRAPHICS_SPECS } from "../scene/runtime";
+import {
+  DIFFICULTY_MODES,
+  DIFFICULTY_MODE_DESCRIPTIONS,
+  DIFFICULTY_MODE_LABELS,
+} from "../sim/difficulty";
 import { useUI } from "../store";
 
 export function MenuSystems() {
@@ -99,6 +104,36 @@ export function MenuSystems() {
             />
           </label>
         ))}
+      </div>
+      <div className="space-y-1.5" role="group" aria-label="Dificuldade">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">Dificuldade:</span>
+          <div className="inline-flex flex-wrap rounded-md border border-input bg-background/60 p-0.5">
+            {DIFFICULTY_MODES.map((mode) => {
+              const selected = ui.progress.difficultyMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={ui.onlineRole === "guest"}
+                  onClick={() => ui.setDifficultyMode(mode)}
+                  className={`rounded px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                    selected
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {DIFFICULTY_MODE_LABELS[mode]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {DIFFICULTY_MODE_DESCRIPTIONS[ui.progress.difficultyMode]}
+          {ui.onlineRole === "guest" ? " (definida pelo host na sala online)" : ""}
+        </p>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1.5" role="group" aria-label="Qualidade gráfica">

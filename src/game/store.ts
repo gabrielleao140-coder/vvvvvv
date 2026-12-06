@@ -13,6 +13,7 @@ import type { HostRunConfig } from "./netcode";
 import { sendRoom } from "./network";
 import type { ModuleKey } from "./epi";
 import type { FleetKey } from "./fleet";
+import { normalizeDifficultyMode, type DifficultyMode } from "./sim/difficulty";
 import type { evolutionSummary } from "./sim/evolution";
 import { create } from "zustand";
 import type { Hint, KanbanBoardState } from "./sim/hints";
@@ -139,6 +140,7 @@ export interface Results {
   thresholds: [number, number, number];
   stats: GameStats;
   levelName: string;
+  difficultyMode?: DifficultyMode;
 }
 
 export interface OnlineRunPayload {
@@ -173,6 +175,7 @@ interface UIState {
   setPlayerName: (index: number, name: string) => void;
   setReduced: (value: boolean) => void;
   setGraphics: (profile: GraphicsProfile) => void;
+  setDifficultyMode: (mode: DifficultyMode) => void;
   buy: (key: ModuleKey | FleetKey) => void;
   screen: Screen;
   players: number;
@@ -319,6 +322,13 @@ export const useUI = create<UIState>((set, get) => ({
       saveProgress(progress);
       return { progress };
     }),
+  setDifficultyMode: (mode) =>
+    set((s) => {
+      const difficultyMode = normalizeDifficultyMode(mode);
+      const progress = { ...s.progress, difficultyMode };
+      saveProgress(progress);
+      return { progress };
+    }),
   buy: (key) =>
     set((s) => {
       const progress = purchase(s.progress, key);
@@ -357,6 +367,7 @@ export const useUI = create<UIState>((set, get) => ({
           reduced: progress.reduced,
           stockByProduct: { ...progress.stockByProduct },
           agvLevel: progress.agv,
+          difficultyMode: progress.difficultyMode,
         };
         onlineRun = { seed, runId: nextRunId, config };
         sendRoom("start", { level, seed, players: s.players, runId: nextRunId, config });

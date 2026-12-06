@@ -6,7 +6,7 @@ import { TutorialHud } from "./TutorialHud";
 import { Coins, Pause, TriangleAlert, Volume2, VolumeX, Zap } from "lucide-react";
 import { PLAYER_COLORS } from "../colors";
 import { useUI } from "../store";
-import { difficultySummary } from "../sim/difficulty";
+import { difficultySummary, normalizeDifficultyMode } from "../sim/difficulty";
 import { ITEM_LABEL, PRODUCT_LABEL, RECIPES } from "../sim/items";
 import { comboMultiplier } from "../sim/scoring";
 import type { Order } from "../sim/types";
@@ -99,7 +99,12 @@ function ClockScoreHud() {
   const trainingMode = useUI((s) => s.trainingMode || Boolean(s.hud.tutorial));
   const splitActive = useUI((s) => Boolean(s.hud.logistics?.splitActive));
   const players = useUI((s) => s.hud.evolution?.workers.length ?? s.players);
-  const diff = difficultySummary(players);
+  const difficultyMode = useUI((s) =>
+    s.onlineRun
+      ? normalizeDifficultyMode(s.onlineRun.config.difficultyMode)
+      : s.progress.difficultyMode,
+  );
+  const diff = difficultySummary(players, difficultyMode);
   const mult = comboMultiplier(combo);
   const lowTime = timeLeft <= 15 && phase === "playing";
   if (splitActive) return null;
@@ -157,7 +162,7 @@ function ClockScoreHud() {
             }`}
           >
             <div className="font-display text-xs font-extrabold uppercase tracking-wider text-primary">
-              {diff.badge} · {diff.playerCount}J
+              {diff.badge} · {diff.playerCount}J · {diff.modeLabel}
             </div>
             <div className="tabular text-[10px] font-semibold text-muted-foreground">
               Metas {diff.starScaleText} · Máx {diff.maxOrders} ped. · Prensa {diff.pressOvertime}s

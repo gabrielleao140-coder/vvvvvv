@@ -3,6 +3,7 @@ import { attachKeyboard, requestTerminalClose } from "./input";
 import { setMuted as setAudioMuted } from "./audio";
 import { disconnectRoom, sendTerminalClose } from "./network";
 import { isPerfEnabled } from "./scene/runtime";
+import { normalizeDifficultyMode } from "./sim/difficulty";
 import { createGame } from "./sim/game";
 import { LEVELS } from "./levels";
 import { configureRun } from "./sim/evolution";
@@ -46,7 +47,15 @@ function Run() {
     const ui = useUI.getState();
     const run = ui.onlineRun;
     const effectivePlayers = ui.trainingMode ? Math.max(1, Math.min(2, players)) : players;
-    const g = createGame(level, effectivePlayers, run ? run.seed : level.seed + runId);
+    const difficultyMode = normalizeDifficultyMode(
+      run ? run.config.difficultyMode : ui.progress.difficultyMode,
+    );
+    const g = createGame(
+      level,
+      effectivePlayers,
+      run ? run.seed : level.seed + runId,
+      difficultyMode,
+    );
     const cfg = run ? run.config : ui.progress;
     const agvLevel = run ? run.config.agvLevel : ui.progress.agv;
     configureRun(g, {
@@ -54,6 +63,7 @@ function Run() {
       modules: cfg.modules,
       reduced: cfg.reduced,
       agv: agvLevel,
+      difficultyMode,
     });
     configureWarehouseStock(g, cfg.stockByProduct);
     configureFleet(g, agvLevel);

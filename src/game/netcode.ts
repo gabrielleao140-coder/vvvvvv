@@ -2,6 +2,7 @@
 // 100 ms interpolation buffer, and ?netsim= parser. Zero React/three.js/PeerJS imports.
 import type { Modules } from "./epi";
 import type { LightState } from "./lighting";
+import type { DifficultyMode } from "./sim/difficulty";
 import type { GameStats, Phase } from "./sim/game";
 import type { LogisticsCargo, LogisticsWorker } from "./sim/logistics";
 import type {
@@ -29,6 +30,7 @@ export interface HostRunConfig {
   reduced: boolean;
   stockByProduct: Record<ProductKind, number>;
   agvLevel: number;
+  difficultyMode?: DifficultyMode;
 }
 
 // ---------- compact wire tuples ----------

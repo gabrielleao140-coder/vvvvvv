@@ -1,7 +1,11 @@
 import { EvolutionResults } from "./EvolutionResults";
 import { Star } from "lucide-react";
 import { formatStars } from "../progress";
-import { difficultySummary } from "../sim/difficulty";
+import {
+  DIFFICULTY_MODE_LABELS,
+  difficultySummary,
+  normalizeDifficultyMode,
+} from "../sim/difficulty";
 import { penaltiesFor } from "../sim/scoring";
 import { useUI } from "../store";
 
@@ -13,10 +17,16 @@ export function Results() {
   const selectedLevel = useUI((s) => s.selectedLevel);
   const players = useUI((s) => s.players);
   const bestStars = useUI((s) => s.progress.bestStars);
+  const progressDifficultyMode = useUI((s) =>
+    s.onlineRun
+      ? normalizeDifficultyMode(s.onlineRun.config.difficultyMode)
+      : s.progress.difficultyMode,
+  );
   if (!r) return null;
   const playerCount = r.evolution?.workers.length ?? players;
-  const diff = difficultySummary(playerCount);
-  const penalties = penaltiesFor(playerCount);
+  const difficultyMode = r.difficultyMode ?? progressDifficultyMode;
+  const diff = difficultySummary(playerCount, difficultyMode);
+  const penalties = penaltiesFor(playerCount, difficultyMode);
   const levelIndex = r.evolution ? r.evolution.level - 1 : selectedLevel;
   const best = bestStars[levelIndex] ?? 0;
   const rows: [string, string | number][] = [
@@ -38,7 +48,7 @@ export function Results() {
             Turno Caótico · Relatório
           </div>
           <div
-            className={`mx-auto mt-2 w-fit rounded border px-3 py-1 text-xs ${
+            className={`mx-auto mt-2 w-fit rounded border px-3 py-1.5 text-xs ${
               diff.playerCount === 1
                 ? "border-success/50 bg-success/10"
                 : diff.playerCount >= 3
@@ -49,7 +59,17 @@ export function Results() {
             <div className="font-display text-sm font-black uppercase tracking-wide text-primary">
               {diff.badge} · {diff.playerCount} {diff.playerCount === 1 ? "jogador" : "jogadores"}
             </div>
-            <div className="tabular text-[11px] font-semibold text-muted-foreground">
+            <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
+              <span className="rounded border border-primary/40 bg-primary/15 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary">
+                Modo: {DIFFICULTY_MODE_LABELS[diff.mode]}
+              </span>
+              {diff.soloAssist && (
+                <span className="rounded border border-success/40 bg-success/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-success">
+                  Assistência solo ativa
+                </span>
+              )}
+            </div>
+            <div className="tabular mt-0.5 text-[11px] font-semibold text-muted-foreground">
               Metas {diff.starScaleText} · Máx {diff.maxOrders} ped. · Prazo {diff.orderTime}s ·
               Prensa {diff.pressOvertime}s · Pen. {diff.penaltyText}
             </div>

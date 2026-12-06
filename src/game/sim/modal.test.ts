@@ -201,8 +201,8 @@ describe("Terminal de Distribuição e escolha de modal na Fase 2", () => {
   });
 
   it("modal que não cumpre o prazo gera atraso, penalidade (-40% pts, -12c VIP) e quebra combo", () => {
-    // Pedido VIP com 12s restantes: Aéreo (6s) cumpre; Marítimo (34s) atrasa e penaliza
-    const gFast = createGame(LEVEL_2, 1);
+    // Pedido VIP com 12s restantes (referência 2J = 1.00×): Aéreo (6s) cumpre; Marítimo (34s) atrasa e penaliza
+    const gFast = createGame(LEVEL_2, 2);
     gFast.phase = "playing";
     gFast.score = 100;
     gFast.rng = () => 0.99;
@@ -218,7 +218,7 @@ describe("Terminal de Distribuição e escolha de modal na Fase 2", () => {
     expect(gFast.logistics.delivery.expeditionCombo).toBe(1);
     expect(gFast.score).toBe(145);
 
-    const gSlow = createGame(LEVEL_2, 1);
+    const gSlow = createGame(LEVEL_2, 2);
     gSlow.phase = "playing";
     gSlow.score = 100;
     gSlow.logistics.delivery.expeditionCombo = 3;

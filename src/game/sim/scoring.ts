@@ -1,4 +1,4 @@
-import { difficultyFor } from "./difficulty";
+import { difficultyFor, type DifficultyMode } from "./difficulty";
 import type { ProductKind } from "./types";
 
 export const PRODUCT_VALUE: Record<ProductKind, number> = {
@@ -11,12 +11,15 @@ export const VIP_MULTIPLIER = 1.5;
 export const MAX_TIP = 10;
 export const PENALTY = { expired: 10, wrong: 5, waste: 5 } as const;
 
-export function penaltiesFor(playerCount = 2): {
+export function penaltiesFor(
+  playerCount = 2,
+  mode: DifficultyMode = "auto",
+): {
   expired: number;
   wrong: number;
   waste: number;
 } {
-  const s = difficultyFor(playerCount).penaltyScale;
+  const s = difficultyFor(playerCount, mode).penaltyScale;
   return {
     expired: Math.round(PENALTY.expired * s),
     wrong: Math.round(PENALTY.wrong * s),
@@ -27,8 +30,9 @@ export function penaltiesFor(playerCount = 2): {
 export function scaleThresholds(
   thresholds: readonly [number, number, number],
   playerCount = 2,
+  mode: DifficultyMode = "auto",
 ): [number, number, number] {
-  const s = difficultyFor(playerCount).starScale;
+  const s = difficultyFor(playerCount, mode).starScale;
   return [
     Math.round(thresholds[0] * s),
     Math.round(thresholds[1] * s),
@@ -58,8 +62,10 @@ export function starsFor(
   score: number,
   thresholds: [number, number, number],
   playerCount?: number,
+  mode: DifficultyMode = "auto",
 ): number {
-  const scaled = playerCount !== undefined ? scaleThresholds(thresholds, playerCount) : thresholds;
+  const scaled =
+    playerCount !== undefined ? scaleThresholds(thresholds, playerCount, mode) : thresholds;
   let s = 0;
   for (const t of scaled) if (score >= t) s++;
   return s;

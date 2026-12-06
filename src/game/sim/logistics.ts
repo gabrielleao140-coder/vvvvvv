@@ -33,6 +33,19 @@ import {
   type WarehouseSlotDef,
 } from "./warehouseWorld";
 import { T } from "./constants";
+import {
+  aisleAgvSpecFor,
+  difficultyFor,
+  soloAssistFor,
+  supplierTruckIntervalFor,
+  supplierTruckPalletsFor,
+  supplierTruckWindowFor,
+  warehouseCargoDeadlineFor,
+  warehouseMaxOrdersFor,
+  warehouseOrderDeadlineFor,
+  warehouseOrderIntervalFor,
+  warehousePenaltiesFor,
+} from "./difficulty";
 import { targetTile, tileAt, tileIndex, type Game } from "./game";
 import type { Player, PlayerInput, ProductKind, TransportModal } from "./types";
 
@@ -195,8 +208,6 @@ export interface LogisticsState {
   totalSpawned: number;
 }
 
-const FORKLIFT_ACCEL = 5;
-const FORKLIFT_MAX = 5.2;
 const INFRACTION_COOLDOWN = 3;
 export const FORK_LEVEL2_MIN = 0.9;
 export const FLOOR_FORK_MAX = 0.55;
@@ -236,7 +247,7 @@ function newCargo(
     stagingSlot: -1,
     storedOnce: false,
     cooldown: 0,
-    deadline: g.time + 82,
+    deadline: g.time + warehouseCargoDeadlineFor(0, g.players.length, g.difficultyMode),
   };
 }
 
@@ -355,7 +366,11 @@ export function createLogistics(g: Game): LogisticsState {
       totalSpawned: 0,
     };
   }
-  const target = contractTarget(Number(g.level.id.split("-")[1]) || 2, g.players.length);
+  const target = contractTarget(
+    Number(g.level.id.split("-")[1]) || 2,
+    g.players.length,
+    g.difficultyMode,
+  );
   const s: LogisticsState = {
     mode,
     delivery: createWarehouseRun(g),
@@ -387,7 +402,8 @@ export function createLogistics(g: Game): LogisticsState {
     distributed: 0,
     delivered: false,
     nextCargo: 1,
-    spawnIn: 5,
+    spawnIn:
+      Math.round(5 * difficultyFor(g.players.length, g.difficultyMode).spawnInterval * 100) / 100,
     totalSpawned: 0,
   };
   // Começa com paletes no recebimento para armazenagem e 3 já estocados (1 por produto) no Bloco.
@@ -508,7 +524,8 @@ function penalize(g: Game, worker: number, reason: string, x: number, z: number)
   if (!w || g.time - w.lastInfraction < INFRACTION_COOLDOWN) return;
   w.lastInfraction = g.time;
   infraction(g, worker, x, z, reason);
-  g.score = Math.max(0, g.score - 6);
+  const penalty = warehousePenaltiesFor(g.players.length, g.difficultyMode).vehicleInfraction;
+  g.score = Math.max(0, g.score - penalty);
   g.combo = 0;
   g.events.push({ type: "logistics", good: false });
 }
@@ -922,6 +939,7 @@ export function evaluateWarehousePlacement(
     };
   }
 
+  const assist = soloAssistFor(g.players.length);
   const targetLevel: 0 | 1 = holderType === "forklift" && forkHeight > FORK_LEVEL2_MIN ? 1 : 0;
   const candidates: { slot: StorageSlot; idx: number; dist: number; alignedDir: boolean }[] = [];
   let occupiedNear: StorageSlot | null = null;
@@ -931,7 +949,7 @@ export function evaluateWarehousePlacement(
     const q = s.slots[i];
     if (!q) continue;
     const ap = slotApproachPoint(q);
-    const maxR = q.kind === "bloco" ? BLOCO_STORE_RADIUS : RACK_STORE_RADIUS;
+    const maxR = q.kind === "bloco" ? assist.blocoStoreRadius : assist.rackStoreRadius;
     const d = distance(cargo.x, cargo.z, ap.x, ap.z);
     if (d >= maxR) continue;
     const alignedDir = directionAligned(vx, vz, fwdX, fwdZ, q.x, q.z, 0.45);
@@ -1234,6 +1252,7 @@ function handleWarehouseVehiclePick(
   let jackProduct: ProductKind | undefined;
   let holderObj: { cargo: number; recentDrop?: RecentDrop | null };
 
+  const assist = soloAssistFor(g.players.length);
   if (holderType === "forklift") {
     const f = s.forklift;
     vx = f.x;
@@ -1245,7 +1264,7 @@ function handleWarehouseVehiclePick(
     fz = tip.z;
     forkHeight = f.forkHeight;
     speed = Math.abs(f.speed);
-    radius = 1.25;
+    radius = assist.forkliftPickRadius;
     holderObj = f;
   } else {
     const j = s.jacks[holderId];
@@ -1259,7 +1278,7 @@ function handleWarehouseVehiclePick(
     fz = tip.z;
     forkHeight = 0;
     speed = Math.hypot(p.vel.x, p.vel.z);
-    radius = 1.2;
+    radius = assist.jackPickRadius;
     jackProduct = j.product;
     holderObj = j;
   }
@@ -1529,6 +1548,7 @@ export function warehouseVehiclePrompt(
 
   const keyIdx = localControls ? 0 : player;
   const key = pickKey(keyIdx);
+  const assist = soloAssistFor(g.players.length);
 
   if (w.vehicle === "empilhadeira" && s.forklift.driver === player) {
     const f = s.forklift;
@@ -1545,7 +1565,7 @@ export function warehouseVehiclePrompt(
         fwdZ,
         tip.x,
         tip.z,
-        1.25,
+        assist.forkliftPickRadius,
         "forklift",
         f.forkHeight,
         speed,
@@ -1591,7 +1611,7 @@ export function warehouseVehiclePrompt(
         fwdZ,
         tip.x,
         tip.z,
-        1.2,
+        assist.jackPickRadius,
         "jack",
         0,
         speed,
@@ -1631,10 +1651,11 @@ export function nearestTargetPosition(
 }
 
 function drive(g: Game, vehicle: DrivenVehicle, input: PlayerInput, dt: number, worker: number) {
+  const assist = soloAssistFor(g.players.length);
   const throttle = clamp(-input.moveZ, -1, 1);
-  vehicle.speed += throttle * FORKLIFT_ACCEL * dt;
+  vehicle.speed += throttle * assist.forkliftAccel * dt;
   if (Math.abs(throttle) < 0.05) vehicle.speed *= Math.exp(-2.2 * dt);
-  vehicle.speed = clamp(vehicle.speed, -FORKLIFT_MAX * 0.45, FORKLIFT_MAX);
+  vehicle.speed = clamp(vehicle.speed, -assist.forkliftMaxSpeed * 0.45, assist.forkliftMaxSpeed);
   const steer = clamp(input.moveX, -1, 1);
   if (Math.abs(vehicle.speed) > 0.08)
     vehicle.heading -=
@@ -1660,12 +1681,13 @@ function drive(g: Game, vehicle: DrivenVehicle, input: PlayerInput, dt: number, 
   vehicle.z = next.z;
   if (collided) vehicle.speed *= 0.25;
   vehicle.forkHeight = clamp(
-    vehicle.forkHeight + ((input.forkUp ? 1 : 0) - (input.forkDown ? 1 : 0)) * dt * 0.85,
+    vehicle.forkHeight +
+      ((input.forkUp ? 1 : 0) - (input.forkDown ? 1 : 0)) * dt * assist.forkliftLiftSpeed,
     0.12,
     1.35,
   );
   if (collided) penalize(g, worker, "colisão com a empilhadeira", vehicle.x, vehicle.z);
-  if (Math.abs(vehicle.speed) > 4.7)
+  if (Math.abs(vehicle.speed) > assist.forkliftSpeedLimit)
     penalize(g, worker, "excesso de velocidade", vehicle.x, vehicle.z);
 }
 
@@ -1757,7 +1779,8 @@ export function moveLogisticsPlayer(
   } else {
     rechargeStamina(w, dt);
   }
-  const speed = T.PLAYER_SPEED * (w.jack >= 0 ? 0.68 : w.sprinting ? T.SPRINT_MULT : 1);
+  const jackFactor = soloAssistFor(g.players.length).jackSpeedFactor;
+  const speed = T.PLAYER_SPEED * (w.jack >= 0 ? jackFactor : w.sprinting ? T.SPRINT_MULT : 1);
   p.vel.x += (mx * speed - p.vel.x) * (1 - Math.exp(-14 * dt));
   p.vel.z += (mz * speed - p.vel.z) * (1 - Math.exp(-14 * dt));
   p.pos.x += p.vel.x * dt;
@@ -1973,7 +1996,7 @@ function stepEquipment(g: Game, dt: number) {
 function spawnSupplierTruck(g: Game, wave: WarehouseWave) {
   const s = g.logistics;
   const st = s.delivery.supplierTruck;
-  const want = wave === 1 ? 3 : wave === 2 ? 4 : 5;
+  const want = supplierTruckPalletsFor(wave, g.players.length, g.difficultyMode);
   const maxTotal = 36;
   const count = Math.max(0, Math.min(want, maxTotal - s.cargo.length));
   if (count <= 0) {
@@ -1981,7 +2004,8 @@ function spawnSupplierTruck(g: Game, wave: WarehouseWave) {
     return;
   }
   const truckId = st.id + 1;
-  const totalTime = wave === 1 ? 55 : wave === 2 ? 48 : 42;
+  const totalTime = supplierTruckWindowFor(wave, g.players.length, g.difficultyMode);
+  const cargoDeadline = warehouseCargoDeadlineFor(wave, g.players.length, g.difficultyMode);
   const createdIds: number[] = [];
   for (let i = 0; i < count; i++) {
     const prod = PRODUCTS[(i + truckId) % PRODUCTS.length] ?? "lanterna";
@@ -1989,7 +2013,7 @@ function spawnSupplierTruck(g: Game, wave: WarehouseWave) {
     c.x = SUPPLIER_DOCK.x + (i % 2) * 1.45;
     c.z = SUPPLIER_DOCK.z - 2.4 + Math.floor(i / 2) * 1.75;
     c.y = 0.22;
-    c.deadline = g.time + (wave === 3 ? 68 : 78);
+    c.deadline = g.time + cargoDeadline;
     c.truckId = truckId;
     s.cargo.push(c);
     s.totalSpawned++;
@@ -2050,7 +2074,12 @@ function stepSupplierTruck(g: Game, dt: number) {
   if (st.unloaded >= st.totalPallets) {
     st.active = false;
     st.cargoIds = [];
-    st.nextArriveIn = d.wave === 1 ? 26 : d.wave === 2 ? 20 : 16;
+    st.nextArriveIn = supplierTruckIntervalFor(
+      "unloaded",
+      d.wave,
+      g.players.length,
+      g.difficultyMode,
+    );
     const bonusCoins = Math.max(1, Math.round(6 * (g.level.logistics?.coinMultiplier ?? 1)));
     g.score += 20;
     g.extra.coins += bonusCoins;
@@ -2081,9 +2110,13 @@ function stepSupplierTruck(g: Game, dt: number) {
       }
     }
     if (remainingIds.size > 0) {
+      const missedPenalty = warehousePenaltiesFor(
+        g.players.length,
+        g.difficultyMode,
+      ).truckMissedPallet;
       s.cargo = s.cargo.filter((c) => !remainingIds.has(c.id));
       g.extra.missed += remainingIds.size;
-      g.score = Math.max(0, g.score - remainingIds.size * 4);
+      g.score = Math.max(0, g.score - remainingIds.size * missedPenalty);
       notice(
         g,
         `Fornecedor partiu com ${remainingIds.size} palete(s) sem descarga`,
@@ -2094,7 +2127,12 @@ function stepSupplierTruck(g: Game, dt: number) {
     st.active = false;
     st.timeLeft = 0;
     st.cargoIds = [];
-    st.nextArriveIn = d.wave === 1 ? 24 : d.wave === 2 ? 18 : 14;
+    st.nextArriveIn = supplierTruckIntervalFor(
+      "departed",
+      d.wave,
+      g.players.length,
+      g.difficultyMode,
+    );
   }
 }
 
@@ -2105,19 +2143,20 @@ function stepWarehouseOrders(g: Game, dt: number) {
     const o = d.warehouseOrders[i]!;
     o.timeLeft -= dt;
     if (o.timeLeft <= 0) {
+      const expiredPenalty = warehousePenaltiesFor(g.players.length, g.difficultyMode).orderExpired;
       d.warehouseOrders.splice(i, 1);
       d.expeditionCombo = 0;
       g.combo = 0;
       g.stats.expired++;
-      g.score = Math.max(0, g.score - 8);
+      g.score = Math.max(0, g.score - expiredPenalty);
       g.events.push({ type: "expire", product: o.product });
     }
   }
 
-  const maxOrders = d.wave === 1 ? 3 : d.wave === 2 ? 4 : 5;
+  const maxOrders = warehouseMaxOrdersFor(d.wave, g.players.length, g.difficultyMode);
   d.nextWarehouseOrderIn -= dt;
   if (d.nextWarehouseOrderIn <= 0 && d.warehouseOrders.length < maxOrders) {
-    d.nextWarehouseOrderIn = d.wave === 1 ? 15 : d.wave === 2 ? 11 : 8.5;
+    d.nextWarehouseOrderIn = warehouseOrderIntervalFor(d.wave, g.players.length, g.difficultyMode);
     const pool = s.cargo.filter(
       (c) => c.size === "palete" && c.status !== "expedido" && c.status !== "em_transito",
     );
@@ -2137,11 +2176,11 @@ function stepWarehouseOrders(g: Game, dt: number) {
         : d.wave === 2 && g.rng() < 0.45
           ? 2
           : 1;
-    const total = vip
-      ? 44 - (d.wave - 1) * 6
-      : quantity >= 2
-        ? 78 - (d.wave - 1) * 8
-        : 62 - (d.wave - 1) * 7;
+    const total = warehouseOrderDeadlineFor(
+      { vip, quantity, wave: d.wave },
+      g.players.length,
+      g.difficultyMode,
+    );
     const value = vip ? 42 : quantity >= 2 ? 52 : 28;
     const order: WarehouseOrder = {
       id: d.nextWarehouseOrderId++,
@@ -2250,8 +2289,7 @@ function stepFlashObjective(g: Game, dt: number) {
 function stepAisleAgvs(g: Game, dt: number) {
   const s = g.logistics;
   const d = s.delivery;
-  const activeCount = d.wave === 1 ? 1 : d.wave === 2 ? 2 : 3;
-  const speed = d.wave === 1 ? 2.1 : d.wave === 2 ? 2.5 : 2.9;
+  const { activeCount, speed } = aisleAgvSpecFor(d.wave, g.players.length, g.difficultyMode);
 
   for (let i = 0; i < d.aisleAgvs.length; i++) {
     const a = d.aisleAgvs[i];
@@ -2309,7 +2347,8 @@ function stepAisleAgvs(g: Game, dt: number) {
           p.pos.z += (pz / pl) * 0.45;
           resolve(g, p.pos, T.PLAYER_RADIUS);
           infraction(g, p.id, a.x, a.z, "colisão com AGV no corredor");
-          g.score = Math.max(0, g.score - 5);
+          const hitPenalty = warehousePenaltiesFor(g.players.length, g.difficultyMode).aisleAgvHit;
+          g.score = Math.max(0, g.score - hitPenalty);
           g.events.push({ type: "hit", player: p.id });
         }
         a.pauseT = 1.6;

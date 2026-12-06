@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contractTarget } from "../missions";
 import { T } from "./constants";
 import {
+  aisleAgvSpecFor,
   blackoutEveryFor,
   difficultyFor,
   difficultySummary,
@@ -11,14 +12,24 @@ import {
   orderDeadlineFor,
   orderIntervalFor,
   pressLimitsFor,
+  soloAssistFor,
   spawnIntervalFor,
+  supplierTruckIntervalFor,
+  supplierTruckPalletsFor,
+  supplierTruckWindowFor,
+  warehouseCargoDeadlineFor,
+  warehouseMaxOrdersFor,
+  warehouseOrderDeadlineFor,
+  warehouseOrderIntervalFor,
+  warehousePenaltiesFor,
 } from "./difficulty";
 import { evolutionSummary, infraction } from "./evolution";
 import { createGame, makeItem, place, starsOf, step, tileAt } from "./game";
 import { LEVEL_1, level1StarsFor } from "./level1";
-import { LEVEL_2 } from "./level2";
+import { LEVEL_2, level2StarsFor } from "./level2";
 import { PENALTY, deliveryPoints, penaltiesFor, scaleThresholds } from "./scoring";
 import { EMPTY_INPUT } from "./types";
+import { configureFleet } from "./warehouse";
 
 function runSeconds(g: ReturnType<typeof createGame>, seconds: number) {
   const inputs = g.players.map(() => EMPTY_INPUT);
@@ -204,5 +215,211 @@ describe("dificuldade por número de jogadores", () => {
     expect(difficultySummary(2).badge).toBe("Dupla");
     expect(difficultySummary(3).badge).toBe("Grupo · Desafio");
     expect(difficultySummary(4).badge).toBe("Grupo · Desafio");
+  });
+
+  it("Fase 2 escala monotonicamente de 1 a 4 jogadores e nunca deixa solo mais difícil que dupla", () => {
+    const counts = [1, 2, 3, 4] as const;
+
+    const l2Targets = counts.map((n) => level2StarsFor(n));
+    expect(l2Targets).toEqual([
+      [140, 310, 510],
+      [280, 620, 1020],
+      [364, 806, 1326],
+      [448, 992, 1632],
+    ]);
+
+    for (let i = 0; i < 3; i++) {
+      const a = counts[i]!;
+      const b = counts[i + 1]!;
+      expect(warehouseOrderIntervalFor(1, a)).toBeGreaterThan(warehouseOrderIntervalFor(1, b));
+      expect(warehouseMaxOrdersFor(2, a)).toBeLessThanOrEqual(warehouseMaxOrdersFor(2, b));
+      expect(warehouseOrderDeadlineFor({ vip: false, quantity: 1, wave: 1 }, a)).toBeGreaterThan(
+        warehouseOrderDeadlineFor({ vip: false, quantity: 1, wave: 1 }, b),
+      );
+      expect(warehouseOrderDeadlineFor({ vip: true, quantity: 1, wave: 2 }, a)).toBeGreaterThan(
+        warehouseOrderDeadlineFor({ vip: true, quantity: 1, wave: 2 }, b),
+      );
+      expect(warehouseCargoDeadlineFor(1, a)).toBeGreaterThan(warehouseCargoDeadlineFor(1, b));
+      expect(supplierTruckIntervalFor("unloaded", 1, a)).toBeGreaterThan(
+        supplierTruckIntervalFor("unloaded", 1, b),
+      );
+      expect(supplierTruckWindowFor(1, a)).toBeGreaterThan(supplierTruckWindowFor(1, b));
+      expect(supplierTruckPalletsFor(1, a)).toBeLessThanOrEqual(supplierTruckPalletsFor(1, b));
+
+      const agvA = aisleAgvSpecFor(2, a);
+      const agvB = aisleAgvSpecFor(2, b);
+      expect(agvA.activeCount).toBeLessThanOrEqual(agvB.activeCount);
+      expect(agvA.speed).toBeLessThan(agvB.speed);
+
+      const penA = warehousePenaltiesFor(a);
+      const penB = warehousePenaltiesFor(b);
+      expect(penA.delayedCoinNormal).toBeLessThan(penB.delayedCoinNormal);
+      expect(penA.orderExpired).toBeLessThan(penB.orderExpired);
+      expect(penA.vehicleInfraction).toBeLessThan(penB.vehicleInfraction);
+      expect(penA.truckMissedPallet).toBeLessThan(penB.truckMissedPallet);
+      expect(penA.aisleAgvHit).toBeLessThan(penB.aisleAgvHit);
+      expect(penA.delayedPointsFactor).toBeGreaterThan(penB.delayedPointsFactor);
+    }
+  });
+
+  it("simulação da Fase 2 reflete escala monotônica e determinística com mesma semente", () => {
+    const firstTruckIn: number[] = [];
+    const activeAisleAgvs: number[] = [];
+    const aisleStepDist: number[] = [];
+    const truckWindows: number[] = [];
+    const truckPallets: number[] = [];
+
+    for (const count of [1, 2, 3, 4]) {
+      const g = createGame(LEVEL_2, count, 2026);
+      const w0 = g.logistics!.delivery;
+      firstTruckIn.push(w0.supplierTruck.nextArriveIn);
+
+      runSeconds(g, T.COUNTDOWN + 0.05);
+      const ax0 = w0.aisleAgvs[0]!.x;
+      const az0 = w0.aisleAgvs[0]!.z;
+      runSeconds(g, 1.0);
+      aisleStepDist.push(Math.hypot(w0.aisleAgvs[0]!.x - ax0, w0.aisleAgvs[0]!.z - az0));
+
+      runSeconds(g, 14);
+      const w = g.logistics!.delivery;
+      const active = w.aisleAgvs.filter((a) => a.active);
+      activeAisleAgvs.push(active.length);
+      truckWindows.push(w.supplierTruck.totalTime);
+      truckPallets.push(w.supplierTruck.totalPallets);
+    }
+
+    for (let i = 0; i < 3; i++) {
+      expect(firstTruckIn[i]!).toBeGreaterThan(firstTruckIn[i + 1]!);
+      expect(activeAisleAgvs[i]!).toBeLessThanOrEqual(activeAisleAgvs[i + 1]!);
+      expect(aisleStepDist[i]!).toBeLessThan(aisleStepDist[i + 1]!);
+      expect(truckWindows[i]!).toBeGreaterThan(truckWindows[i + 1]!);
+      expect(truckPallets[i]!).toBeLessThanOrEqual(truckPallets[i + 1]!);
+    }
+
+    // Determinismo com mesma semente e modo manual
+    const a = createGame(LEVEL_2, 2, 2026, "facil");
+    const b = createGame(LEVEL_2, 2, 2026, "facil");
+    runSeconds(a, T.COUNTDOWN + 25);
+    runSeconds(b, T.COUNTDOWN + 25);
+    expect(a.logistics!.delivery.warehouseOrders).toEqual(b.logistics!.delivery.warehouseOrders);
+    expect(a.logistics!.delivery.supplierTruck).toEqual(b.logistics!.delivery.supplierTruck);
+  });
+
+  it("assistência solo acelera empilhadeira, paleteira e AGV comprado apenas para 1 jogador", () => {
+    const s1 = soloAssistFor(1);
+    const s2 = soloAssistFor(2);
+    expect(s1.active).toBe(true);
+    expect(s2.active).toBe(false);
+    expect(soloAssistFor(4).active).toBe(false);
+
+    expect(s1.forkliftMaxSpeed).toBeGreaterThan(s2.forkliftMaxSpeed);
+    expect(s1.forkliftAccel).toBeGreaterThan(s2.forkliftAccel);
+    expect(s1.forkliftLiftSpeed).toBeGreaterThan(s2.forkliftLiftSpeed);
+    expect(s1.jackSpeedFactor).toBeGreaterThan(s2.jackSpeedFactor);
+    expect(s1.agvSpeedMult).toBeGreaterThan(s2.agvSpeedMult);
+    expect(s1.agvWaitMult).toBeLessThan(s2.agvWaitMult);
+
+    // AGV comprado em nível 1 percorre mais caminho em solo do que em dupla no mesmo tempo.
+    const soloAgv = createGame(LEVEL_2, 1, 909);
+    const duoAgv = createGame(LEVEL_2, 2, 909);
+    soloAgv.phase = "playing";
+    duoAgv.phase = "playing";
+    configureFleet(soloAgv, 1);
+    configureFleet(duoAgv, 1);
+    const sa = soloAgv.logistics!.delivery.agvs[0]!;
+    const da = duoAgv.logistics!.delivery.agvs[0]!;
+    sa.waiting = 0;
+    da.waiting = 0;
+    const x0 = sa.x;
+    const z0 = sa.z;
+    runSeconds(soloAgv, 0.5);
+    runSeconds(duoAgv, 0.5);
+    const soloDist = Math.hypot(sa.x - x0, sa.z - z0);
+    const duoDist = Math.hypot(da.x - x0, da.z - z0);
+    expect(soloDist).toBeGreaterThan(duoDist);
+
+    // Paleteira com carga anda mais rápido no solo do que em dupla.
+    const soloWalk = createGame(LEVEL_2, 1, 909);
+    const duoWalk = createGame(LEVEL_2, 2, 909);
+    soloWalk.phase = "playing";
+    duoWalk.phase = "playing";
+    soloWalk.logistics!.workers[0]!.jack = 0;
+    duoWalk.logistics!.workers[0]!.jack = 0;
+    soloWalk.logistics!.jacks[0]!.owner = 0;
+    duoWalk.logistics!.jacks[0]!.owner = 0;
+    const xStartSolo = soloWalk.players[0]!.pos.x;
+    const zStartSolo = soloWalk.players[0]!.pos.z;
+    const xStartDuo = duoWalk.players[0]!.pos.x;
+    const zStartDuo = duoWalk.players[0]!.pos.z;
+    const moveRight = { ...EMPTY_INPUT, moveX: 1 };
+    for (let i = 0; i < 10; i++) {
+      step(soloWalk, 0.05, [moveRight]);
+      step(duoWalk, 0.05, [moveRight, EMPTY_INPUT]);
+    }
+    const distSolo = Math.hypot(
+      soloWalk.players[0]!.pos.x - xStartSolo,
+      soloWalk.players[0]!.pos.z - zStartSolo,
+    );
+    const distDuo = Math.hypot(
+      duoWalk.players[0]!.pos.x - xStartDuo,
+      duoWalk.players[0]!.pos.z - zStartDuo,
+    );
+    expect(distSolo).toBeGreaterThan(distDuo);
+  });
+
+  it("ajuste manual (Automática, Mais fácil, Padrão, Mais difícil) altera metas, prazos e penalidades nas Fases 1 e 2", () => {
+    expect(difficultyFor(2, "padrao")).toEqual(difficultyFor(2, "auto"));
+    expect(level1StarsFor(2, "padrao")).toEqual(level1StarsFor(2, "auto"));
+    expect(level2StarsFor(2, "padrao")).toEqual(level2StarsFor(2, "auto"));
+
+    // Fase 1
+    expect(level1StarsFor(2, "facil")).toEqual([82, 216, 384]);
+    expect(level1StarsFor(2, "dificil")).toEqual([122, 324, 576]);
+    expect(orderDeadlineFor(false, 2, "facil")).toBeGreaterThan(
+      orderDeadlineFor(false, 2, "padrao"),
+    );
+    expect(orderDeadlineFor(false, 2, "dificil")).toBeLessThan(
+      orderDeadlineFor(false, 2, "padrao"),
+    );
+    expect(penaltiesFor(2, "facil").expired).toBeLessThan(penaltiesFor(2, "padrao").expired);
+    expect(penaltiesFor(2, "dificil").expired).toBeGreaterThan(penaltiesFor(2, "padrao").expired);
+
+    // Fase 2
+    expect(level2StarsFor(2, "facil")).toEqual([224, 496, 816]);
+    expect(level2StarsFor(2, "dificil")).toEqual([336, 744, 1224]);
+    expect(
+      warehouseOrderDeadlineFor({ vip: false, quantity: 1, wave: 1 }, 2, "facil"),
+    ).toBeGreaterThan(warehouseOrderDeadlineFor({ vip: false, quantity: 1, wave: 1 }, 2, "padrao"));
+    expect(
+      warehouseOrderDeadlineFor({ vip: false, quantity: 1, wave: 1 }, 2, "dificil"),
+    ).toBeLessThan(warehouseOrderDeadlineFor({ vip: false, quantity: 1, wave: 1 }, 2, "padrao"));
+    expect(supplierTruckWindowFor(1, 2, "facil")).toBeGreaterThan(
+      supplierTruckWindowFor(1, 2, "padrao"),
+    );
+    expect(supplierTruckWindowFor(1, 2, "dificil")).toBeLessThan(
+      supplierTruckWindowFor(1, 2, "padrao"),
+    );
+    expect(warehousePenaltiesFor(2, "facil").orderExpired).toBeLessThan(
+      warehousePenaltiesFor(2, "padrao").orderExpired,
+    );
+    expect(warehousePenaltiesFor(2, "dificil").orderExpired).toBeGreaterThan(
+      warehousePenaltiesFor(2, "padrao").orderExpired,
+    );
+    expect(aisleAgvSpecFor(2, 2, "facil").speed).toBeLessThan(
+      aisleAgvSpecFor(2, 2, "padrao").speed,
+    );
+    expect(aisleAgvSpecFor(2, 2, "dificil").speed).toBeGreaterThan(
+      aisleAgvSpecFor(2, 2, "padrao").speed,
+    );
+
+    const gEasy = createGame(LEVEL_2, 2, 777, "facil");
+    const gHard = createGame(LEVEL_2, 2, 777, "dificil");
+    expect(gEasy.difficultyMode).toBe("facil");
+    expect(gHard.difficultyMode).toBe("dificil");
+    expect(gEasy.logistics!.delivery.supplierTruck.nextArriveIn).toBeGreaterThan(
+      gHard.logistics!.delivery.supplierTruck.nextArriveIn,
+    );
+    expect(difficultySummary(1, "facil").modeLabel).toBe("Mais fácil");
+    expect(difficultySummary(1, "facil").soloAssist).toBe(true);
   });
 });

@@ -10,7 +10,12 @@ import {
 } from "../epi";
 import { damageLight, nearestZone, type LightZone } from "../lighting";
 import { contractTarget, finalGrade, getMissions } from "../missions";
-import { blackoutEveryFor, epiPenaltyFor } from "./difficulty";
+import {
+  blackoutEveryFor,
+  epiPenaltyFor,
+  normalizeDifficultyMode,
+  type DifficultyMode,
+} from "./difficulty";
 import { deliver, type Game } from "./game";
 import { penaltiesFor } from "./scoring";
 import { configureFleet } from "./warehouse";
@@ -74,6 +79,7 @@ export interface RunConfig {
   modules: Modules;
   reduced: boolean;
   agv?: number;
+  difficultyMode?: DifficultyMode;
 }
 export function createEvolution(g: Game): Evolution {
   const zones = g.tiles
@@ -171,6 +177,9 @@ export function createEvolution(g: Game): Evolution {
   };
 }
 export function configureRun(g: Game, config: RunConfig) {
+  if (config.difficultyMode !== undefined) {
+    g.difficultyMode = normalizeDifficultyMode(config.difficultyMode);
+  }
   g.extra.modules = {
     turbo: config.modules.turbo ?? 0,
     bateria: config.modules.bateria ?? 0,
@@ -218,7 +227,7 @@ export function infraction(
       if (!wasOff && yard.state === "apagada") e.lightsOff++;
     }
   }
-  const blackoutEvery = blackoutEveryFor(g.players.length);
+  const blackoutEvery = blackoutEveryFor(g.players.length, g.difficultyMode);
   if (e.infractions >= blackoutEvery && e.infractions % blackoutEvery === 0)
     e.blackout = Math.max(2, 6 - e.modules.bateria);
   notice(g, `${w.name}: ${reason}`, x, z);
@@ -232,7 +241,7 @@ export function protectStation(g: Game, player: number, tile: Tile) {
   w.lastUnsafe = index;
   w.unsafeUntil = g.time + 5;
   infraction(g, player, tile.x, tile.z, `sem ${slot === "mascara" ? "máscara de solda" : slot}`);
-  g.score = Math.max(0, g.score - epiPenaltyFor(g.players.length));
+  g.score = Math.max(0, g.score - epiPenaltyFor(g.players.length, g.difficultyMode));
 }
 export function workSpeed(g: Game, tile: Tile) {
   const p = g.players.find((p) => p.working && p.target === tile.z * g.w + tile.x);
@@ -259,7 +268,7 @@ export function boardCargo(g: Game, tile: Tile, item: Item, player: number): boo
     notice(g, "Etiqueta não bate com a doca", tile.x, tile.z);
     g.stats.wrong++;
     g.combo = 0;
-    g.score = Math.max(0, g.score - penaltiesFor(g.players.length).wrong);
+    g.score = Math.max(0, g.score - penaltiesFor(g.players.length, g.difficultyMode).wrong);
     return false;
   }
   const reserved = new Set(g.extra.docks.flatMap((d) => d.cargo.map((c) => c.orderId)));
@@ -389,7 +398,7 @@ export function evolutionSummary(g: Game) {
     lightsOff: e.lightsOff,
     allLightsOn,
   };
-  const missions = getMissions(stats, level, g.players.length);
+  const missions = getMissions(stats, level, g.players.length, g.difficultyMode);
   const rewards =
     missions.filter((m) => m.complete).reduce((n, m) => n + m.reward, 0) +
     (allLightsOn ? 30 * level : 0);
@@ -398,7 +407,7 @@ export function evolutionSummary(g: Game) {
     coins: e.coins,
     rewards,
     missions,
-    grade: finalGrade(stats, contractTarget(level, g.players.length)),
+    grade: finalGrade(stats, contractTarget(level, g.players.length, g.difficultyMode)),
     workers: e.workers.map((w) => ({
       name: w.name,
       delivered: w.delivered,
@@ -415,7 +424,7 @@ export function evolutionSummary(g: Game) {
     expedited: g.logistics.expedited,
     distributed: g.logistics.distributed,
     deliveryCompleted: g.logistics.delivered,
-    completed: g.stats.delivered >= contractTarget(level, g.players.length),
+    completed: g.stats.delivered >= contractTarget(level, g.players.length, g.difficultyMode),
     kanban: { ...e.kanban },
   };
 }

@@ -33,6 +33,7 @@ describe("netcode", () => {
         reduced: true,
         stockByProduct: { lanterna: 5, radio: 4, controle: 3 },
         agvLevel: 1,
+        difficultyMode: "facil",
       },
     };
     const fast: FastSnapshotMsg = {

@@ -1,4 +1,11 @@
 import { AGV_CAPACITIES, AGV_COUNT, AGV_SPEEDS } from "../fleet";
+import {
+  soloAssistFor,
+  supplierTruckIntervalFor,
+  supplierTruckWindowFor,
+  warehouseOrderIntervalFor,
+  warehousePenaltiesFor,
+} from "./difficulty";
 import { notice } from "./evolution";
 import type { Game } from "./game";
 import { PRODUCT_LABEL, PRODUCTS } from "./items";
@@ -250,15 +257,15 @@ export function createWarehouseRun(g: Game): WarehouseRun {
       active: false,
       wave: 1,
       timeLeft: 0,
-      totalTime: 55,
+      totalTime: supplierTruckWindowFor(1, g.players.length, g.difficultyMode),
       totalPallets: 0,
       unloaded: 0,
       cargoIds: [],
-      nextArriveIn: 6,
+      nextArriveIn: supplierTruckIntervalFor("initial", 1, g.players.length, g.difficultyMode),
     },
     warehouseOrders: [],
     nextWarehouseOrderId: 1,
-    nextWarehouseOrderIn: 2.5,
+    nextWarehouseOrderIn: warehouseOrderIntervalFor(0, g.players.length, g.difficultyMode),
     flashObjective: null,
     nextFlashId: 1,
     nextFlashIn: 11,
@@ -554,6 +561,7 @@ export function stepModalShipments(g: Game, dt: number) {
   const s = g.logistics;
   const d = s.delivery;
   const mult = g.level.logistics?.coinMultiplier ?? 1;
+  const whPenalties = warehousePenaltiesFor(g.players.length, g.difficultyMode);
 
   for (let i = d.activeShipments.length - 1; i >= 0; i--) {
     const sh = d.activeShipments[i]!;
@@ -618,9 +626,9 @@ export function stepModalShipments(g: Game, dt: number) {
         g.extra.missed++;
         d.modalStats.delayed++;
         d.modalStats.penalties++;
-        // Atraso: −40% na pontuação do pedido e penalidade em coins (−8 normal, −12 VIP).
-        const pts = Math.round(u.basePoints * 0.6);
-        const coinPenalty = u.vip ? 12 : 8;
+        // Atraso: redução na pontuação do pedido e penalidade em coins escaladas pela dificuldade.
+        const pts = Math.round(u.basePoints * whPenalties.delayedPointsFactor);
+        const coinPenalty = u.vip ? whPenalties.delayedCoinVip : whPenalties.delayedCoinNormal;
         const gross = Math.round(u.value * mult) - coinPenalty;
         totalPoints += pts;
         totalGross += gross;
@@ -657,13 +665,14 @@ export function stepModalShipments(g: Game, dt: number) {
         netProfit > 4,
       );
     } else {
+      const penaltyPct = Math.round((1 - whPenalties.delayedPointsFactor) * 100);
       g.events.push({
         type: "wrong",
         reason: `Atraso no ${MODAL_LABEL[sh.modal]} (${delayedCount}× fora do prazo)`,
       });
       notice(
         g,
-        `Atraso ${MODAL_LABEL[sh.modal]}! −40% pts · ${netProfit >= 0 ? `+${netProfit}` : netProfit} coins`,
+        `Atraso ${MODAL_LABEL[sh.modal]}! −${penaltyPct}% pts · ${netProfit >= 0 ? `+${netProfit}` : netProfit} coins`,
         station.x,
         station.z,
         false,
@@ -1255,9 +1264,10 @@ function stepAgvs(g: Game, dt: number) {
   const activeCount = AGV_COUNT[d.agvLevel] ?? 0;
   if (activeCount <= 0) return;
 
+  const assist = soloAssistFor(g.players.length);
   const route = AGV_ROUTE_OPTIONS[d.agvRoute] ?? AGV_ROUTE_OPTIONS[0];
   const capacity = AGV_CAPACITIES[d.agvLevel] ?? 1;
-  const speed = (AGV_SPEEDS[d.agvLevel] ?? 3.0) * route.speedMult;
+  const speed = (AGV_SPEEDS[d.agvLevel] ?? 3.0) * route.speedMult * assist.agvSpeedMult;
   let moving = false;
 
   for (let i = 0; i < activeCount; i++) {
@@ -1347,7 +1357,7 @@ function stepAgvs(g: Game, dt: number) {
                 a.pickupPoint = pt;
                 a.path = buildMagneticPath({ x: a.x, z: a.z }, pt, route);
                 a.waypoint = 0;
-                a.waiting = 0.2;
+                a.waiting = 0.2 * assist.agvWaitMult;
                 chainedPickup = true;
               }
             } else {
@@ -1360,7 +1370,7 @@ function stepAgvs(g: Game, dt: number) {
                 a.pickupPoint = nextStage.pickupPoint;
                 a.path = buildMagneticPath({ x: a.x, z: a.z }, nextStage.pickupPoint, route);
                 a.waypoint = 0;
-                a.waiting = 0.2;
+                a.waiting = 0.2 * assist.agvWaitMult;
                 chainedPickup = true;
               }
             }
@@ -1371,10 +1381,10 @@ function stepAgvs(g: Game, dt: number) {
               a.mode = "to_drop";
               a.path = buildMagneticPath({ x: a.x, z: a.z }, a.targets[0].dropPoint, route);
               a.waypoint = 0;
-              a.waiting = 0.3;
+              a.waiting = 0.3 * assist.agvWaitMult;
             } else {
               a.mode = "idle";
-              a.waiting = 0.2;
+              a.waiting = 0.2 * assist.agvWaitMult;
             }
           }
         } else if (a.mode === "to_drop") {
@@ -1431,15 +1441,15 @@ function stepAgvs(g: Game, dt: number) {
             if (a.targets[0]) {
               a.path = buildMagneticPath({ x: a.x, z: a.z }, a.targets[0].dropPoint, route);
               a.waypoint = 0;
-              a.waiting = 0.25;
+              a.waiting = 0.25 * assist.agvWaitMult;
             } else if (!assignNextTask(g, i, a, route)) {
               const home = { x: route.pickup.x + (i === 0 ? 0 : -1.6), z: route.pickup.z };
               a.mode = "returning";
               a.path = buildMagneticPath({ x: a.x, z: a.z }, home, route);
               a.waypoint = 0;
-              a.waiting = 0.25;
+              a.waiting = 0.25 * assist.agvWaitMult;
             } else {
-              a.waiting = 0.25;
+              a.waiting = 0.25 * assist.agvWaitMult;
             }
           }
         } else if (a.mode === "returning") {

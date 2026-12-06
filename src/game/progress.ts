@@ -1,5 +1,6 @@
 import { type Modules, type ModuleKey, MODULES } from "./epi";
 import { AGV_PRICES, type FleetKey } from "./fleet";
+import { normalizeDifficultyMode, type DifficultyMode } from "./sim/difficulty";
 import { PRODUCTS } from "./sim/items";
 import type { ProductKind } from "./sim/types";
 export const PROGRESS_KEY = "turno-caotico:progresso";
@@ -14,6 +15,7 @@ export interface Progress {
   names: string[];
   reduced: boolean;
   graphics: GraphicsProfile;
+  difficultyMode: DifficultyMode;
   stockByProduct: ProductStock;
 }
 export function splitLegacyStock(totalRaw: number): ProductStock {
@@ -39,6 +41,7 @@ export function defaultProgress(): Progress {
     names: ["Lumi", "Beni", "Lumi 2", "Beni 2"],
     reduced: false,
     graphics: "alta",
+    difficultyMode: "auto",
     stockByProduct: { lanterna: 3, radio: 3, controle: 2 },
   };
 }
@@ -85,6 +88,7 @@ export function readProgress(): Progress {
       fallback.reduced = data.reduced === true;
       fallback.graphics = fallback.reduced ? "baixa" : "alta";
     }
+    fallback.difficultyMode = normalizeDifficultyMode(data.difficultyMode);
     if (data.stockByProduct && typeof data.stockByProduct === "object") {
       fallback.stockByProduct = {
         lanterna: count(data.stockByProduct.lanterna),

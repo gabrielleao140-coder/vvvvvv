@@ -280,4 +280,41 @@ describe("progresso e compra da frota (AGV)", () => {
     expect(useUI.getState().progress.graphics).toBe("alta");
     expect(useUI.getState().progress.reduced).toBe(false);
   });
+
+  it("migra saves antigos sem difficultyMode para Automática e persiste seleção manual", () => {
+    expect(defaultProgress().difficultyMode).toBe("auto");
+
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ coins: 80 }));
+    expect(readProgress().difficultyMode).toBe("auto");
+
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ difficultyMode: "invalido" }));
+    expect(readProgress().difficultyMode).toBe("auto");
+
+    useUI.getState().setDifficultyMode("facil");
+    expect(useUI.getState().progress.difficultyMode).toBe("facil");
+    expect(readProgress().difficultyMode).toBe("facil");
+
+    useUI.getState().setDifficultyMode("dificil");
+    expect(useUI.getState().progress.difficultyMode).toBe("dificil");
+    expect(readProgress().difficultyMode).toBe("dificil");
+
+    useUI.getState().setDifficultyMode("padrao");
+    expect(useUI.getState().progress.difficultyMode).toBe("padrao");
+    expect(readProgress().difficultyMode).toBe("padrao");
+  });
+
+  it("estrelas obtidas no modo Mais fácil contam normalmente para bestStars e destravam o AGV", () => {
+    useUI.getState().setDifficultyMode("facil");
+    useUI.setState((s) => ({ progress: { ...s.progress, coins: 200 } }));
+    const res = { ...sampleResults(3, 1), difficultyMode: "facil" as const };
+    useUI.getState().finish(res);
+
+    expect(useUI.getState().results?.difficultyMode).toBe("facil");
+    expect(useUI.getState().progress.bestStars[0]).toBe(3);
+    expect(readProgress().bestStars[0]).toBe(3);
+
+    const bought = purchase(useUI.getState().progress, "agv");
+    expect(bought.agv).toBe(1);
+    expect(bought.coins).toBe(90);
+  });
 });

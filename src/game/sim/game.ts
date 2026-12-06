@@ -18,11 +18,13 @@ import { ITEM_Y, T } from "./constants";
 import { RECIPES, isComponent, isHeavy, isProduct, recipeFor } from "./items";
 import {
   maxOrdersFor,
+  normalizeDifficultyMode,
   oilTimingFor,
   orderDeadlineFor,
   orderIntervalFor,
   pressLimitsFor,
   spawnIntervalFor,
+  type DifficultyMode,
 } from "./difficulty";
 import { mulberry32 } from "./rng";
 import { deliveryPoints, penaltiesFor, starsFor } from "./scoring";
@@ -60,6 +62,7 @@ export interface GameStats {
 export interface Game {
   extra: Evolution;
   logistics: LogisticsState;
+  difficultyMode: DifficultyMode;
   level: LevelDef;
   w: number;
   h: number;
@@ -121,7 +124,13 @@ const CHAR_DIR: Record<string, { dx: number; dz: number }> = {
   v: { dx: 0, dz: 1 },
 };
 
-export function createGame(level: LevelDef, playerCount: number, seed = level.seed): Game {
+export function createGame(
+  level: LevelDef,
+  playerCount: number,
+  seed = level.seed,
+  difficultyMode: DifficultyMode = "auto",
+): Game {
+  const mode = normalizeDifficultyMode(difficultyMode);
   const h = level.grid.length;
   const w = level.grid[0]!.length;
   const tiles: Tile[] = [];
@@ -185,6 +194,7 @@ export function createGame(level: LevelDef, playerCount: number, seed = level.se
   const g: Game = {
     extra: {} as Evolution,
     logistics: {} as LogisticsState,
+    difficultyMode: mode,
     level,
     w,
     h,
@@ -224,8 +234,10 @@ export function createGame(level: LevelDef, playerCount: number, seed = level.se
     nextOrderIn: orderIntervalFor(
       level.logistics?.orderInterval ?? T.ORDER_INTERVAL,
       players.length,
+      mode,
     ),
-    nextOilIn: oilTimingFor(level.logistics?.oilInterval ?? T.OIL_INTERVAL, players.length).first,
+    nextOilIn: oilTimingFor(level.logistics?.oilInterval ?? T.OIL_INTERVAL, players.length, mode)
+      .first,
     spawnIn: 0.5,
     spawnIdx: 0,
     rng: mulberry32(seed),
@@ -291,7 +303,7 @@ function spawnOrder(g: Game) {
     (g.orderCount === 1 ? products[0] : products[Math.floor(g.rng() * products.length)]) ??
     "lanterna";
   const color: LabelColor = g.rng() < 0.5 ? "azul" : "laranja";
-  const total = orderDeadlineFor(vip, g.players.length);
+  const total = orderDeadlineFor(vip, g.players.length, g.difficultyMode);
   g.orders.push({ id: g.nextOrderId++, product, color, timeLeft: total, total, vip });
   emit(g, { type: "order", vip });
 }
@@ -299,7 +311,7 @@ function spawnOrder(g: Game) {
 /** Deliver a labelled box at a dock. Returns true when it was a correct delivery. */
 export function deliver(g: Game, box: Item, dockColor: LabelColor): boolean {
   destroyItem(g, box);
-  const penalties = penaltiesFor(g.players.length);
+  const penalties = penaltiesFor(g.players.length, g.difficultyMode);
   if (box.label !== dockColor) {
     g.score = Math.max(0, g.score - penalties.wrong);
     g.combo = 0;
@@ -376,7 +388,7 @@ export function place(g: Game, t: Tile, it: Item) {
       return;
     case "trash":
       destroyItem(g, it);
-      g.score = Math.max(0, g.score - penaltiesFor(g.players.length).waste);
+      g.score = Math.max(0, g.score - penaltiesFor(g.players.length, g.difficultyMode).waste);
       g.stats.wasted++;
       emit(g, { type: "trash", kind: it.kind });
       return;
@@ -695,7 +707,10 @@ function stepMachines(g: Game, dt: number) {
             t.overtime = 0;
             break;
           }
-          const { warn: pressWarn, overtime: pressOvertime } = pressLimitsFor(g.players.length);
+          const { warn: pressWarn, overtime: pressOvertime } = pressLimitsFor(
+            g.players.length,
+            g.difficultyMode,
+          );
           const before = t.overtime;
           t.overtime += dt;
           if (before < pressWarn && t.overtime >= pressWarn)
@@ -922,7 +937,7 @@ function stepConveyors(g: Game, dt: number) {
   if (kanbanLevel >= 3 && kanbanStatus.starving && !kanbanStatus.paused && g.spawnIn > 0) {
     g.spawnIn = Math.min(
       g.spawnIn,
-      spawnIntervalFor(T.KANBAN_STARVE_INTERVAL, playerCount) / turboMult,
+      spawnIntervalFor(T.KANBAN_STARVE_INTERVAL, playerCount, g.difficultyMode) / turboMult,
     );
   }
   for (const t of g.tiles) {
@@ -940,7 +955,7 @@ function stepConveyors(g: Game, dt: number) {
       first.item = makeItem(g, seq[g.spawnIdx % seq.length] ?? "chapa");
       first.slide = 0;
       g.spawnIdx++;
-      g.spawnIn = spawnIntervalFor(T.SPAWN_INTERVAL, playerCount) / turboMult;
+      g.spawnIn = spawnIntervalFor(T.SPAWN_INTERVAL, playerCount, g.difficultyMode) / turboMult;
     } else if (kanbanStatus.paused || kanbanStatus.candidates.length === 0) {
       g.spawnIn = 0.3;
     } else {
@@ -955,6 +970,7 @@ function stepConveyors(g: Game, dt: number) {
       const baseInterval = spawnIntervalFor(
         kanbanLevel >= 3 && kanbanStatus.starving ? T.KANBAN_STARVE_INTERVAL : T.SPAWN_INTERVAL,
         playerCount,
+        g.difficultyMode,
       );
       g.spawnIn = baseInterval / turboMult;
     }
@@ -1102,16 +1118,17 @@ function stepEvents(g: Game, dt: number) {
   // Orders
   g.nextOrderIn -= dt;
   if (g.nextOrderIn <= 0) {
-    if (g.orders.length < maxOrdersFor(playerCount)) spawnOrder(g);
+    if (g.orders.length < maxOrdersFor(playerCount, g.difficultyMode)) spawnOrder(g);
     g.nextOrderIn = orderIntervalFor(
       g.level.logistics?.orderInterval ?? T.ORDER_INTERVAL,
       playerCount,
+      g.difficultyMode,
     );
   }
   for (const o of g.orders) o.timeLeft -= dt;
   const expired = g.orders.filter((o) => o.timeLeft <= 0);
   if (expired.length) {
-    const expiredPenalty = penaltiesFor(playerCount).expired;
+    const expiredPenalty = penaltiesFor(playerCount, g.difficultyMode).expired;
     g.orders = g.orders.filter((o) => o.timeLeft > 0);
     for (const o of expired) {
       g.score = Math.max(0, g.score - expiredPenalty);
@@ -1197,6 +1214,7 @@ export function stepOil(g: Game, dt: number) {
     g.nextOilIn = oilTimingFor(
       g.level.logistics?.oilInterval ?? T.OIL_INTERVAL,
       g.players.length,
+      g.difficultyMode,
     ).interval;
     if (g.oil.length < T.OIL_MAX) {
       const indoorWarehouse = g.level.mode === "warehouse";
@@ -1316,7 +1334,7 @@ export function step(g: Game, dt: number, inputs: PlayerInput[]) {
 }
 
 export function starsOf(g: Game) {
-  return starsFor(g.score, g.level.stars, g.players.length);
+  return starsFor(g.score, g.level.stars, g.players.length, g.difficultyMode);
 }
 
 export const timeLeft = (g: Game) => Math.max(0, g.level.duration - g.time);

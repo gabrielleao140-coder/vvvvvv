@@ -1,3 +1,5 @@
+import type { DifficultyMode } from "./difficulty";
+import { scaleThresholds } from "./scoring";
 import type { LevelDef } from "./types";
 import { ZONES, warehouseGrid } from "./warehouseWorld";
 
@@ -34,3 +36,10 @@ export const LEVEL_2: LevelDef = {
     oilInterval: 32,
   },
 };
+
+export function level2StarsFor(
+  playerCount: number,
+  mode: DifficultyMode = "auto",
+): [number, number, number] {
+  return scaleThresholds(LEVEL_2.stars, playerCount, mode);
+}
